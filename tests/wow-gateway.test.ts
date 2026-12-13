@@ -73,6 +73,21 @@ describe("wow-gateway config & probe", () => {
     expect(custom.bargeIn).toBe(false);
   });
 
+  test("忽略 Shell 默认 HOSTNAME 机器名，优先使用 WOW_GATEWAY_HOST / HOST", () => {
+    const withShellHostname = loadConfig({ HOSTNAME: "charles_windwos" });
+    expect(withShellHostname.hostname).toBe("0.0.0.0");
+
+    const withHost = loadConfig({ HOSTNAME: "charles_windwos", HOST: "127.0.0.1" });
+    expect(withHost.hostname).toBe("127.0.0.1");
+
+    const withGatewayHost = loadConfig({
+      HOSTNAME: "charles_windwos",
+      HOST: "127.0.0.1",
+      WOW_GATEWAY_HOST: "192.168.1.10",
+    });
+    expect(withGatewayHost.hostname).toBe("192.168.1.10");
+  });
+
   test("probe 未配置 DOUBAO_API_KEY 时安全跳过实连", async () => {
     const res = await runProbe({ apiKey: "" });
     expect(res.skipped).toBe(true);
@@ -232,7 +247,7 @@ describe("wow-gateway game events & idle/mute control", () => {
   test("网关 HTTP /events、WS /events/ws 与 /chat 握手联调", async () => {
     const config = loadConfig({
       PORT: "0",
-      HOSTNAME: "127.0.0.1",
+      WOW_GATEWAY_HOST: "127.0.0.1",
       DOUBAO_API_KEY: "fake-key",
       WOW_EVENT_TOKEN: "secret-token",
     });

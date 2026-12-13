@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     一键启动 wow-realtime-voice 本地实时语音网关（豆包 1.2.6.1 + WoW MCP + 游戏事件接口）。
 .DESCRIPTION

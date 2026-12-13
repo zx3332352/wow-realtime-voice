@@ -42,7 +42,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const port = parseNonNegInt(env.PORT, 18989);
   return {
     port: port > 0 ? port : 18989,
-    hostname: env.HOSTNAME?.trim() || "0.0.0.0",
+    hostname: env.WOW_GATEWAY_HOST?.trim() || env.HOST?.trim() || "0.0.0.0",
     doubaoApiKey: env.DOUBAO_API_KEY?.trim() || "",
     doubaoModel: env.DOUBAO_MODEL?.trim() || "1.2.6.1",
     doubaoVoice: env.DOUBAO_VOICE?.trim() || env.DOUBAO_REALTIME_VOICE?.trim() || "zh_female_vv_jupiter_bigtts",

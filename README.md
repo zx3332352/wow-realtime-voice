@@ -47,6 +47,7 @@ cp .env.example .env
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `PORT` | `18989` | 网关监听端口 |
+| `WOW_GATEWAY_HOST` | `0.0.0.0` | 网关监听地址（避免使用 `HOSTNAME`，防止被 Shell 默认机器名变量劫持） |
 | `DOUBAO_API_KEY` | 空 | 火山引擎豆包语音新控制台 API Key |
 | `DOUBAO_MODEL` | `1.2.6.1` | 豆包端到端实时语音模型版本 |
 | `DOUBAO_VOICE` | `zh_female_vv_jupiter_bigtts` | 实时对话音色（`*_jupiter_bigtts`） |
@@ -83,11 +84,20 @@ powershell -ExecutionPolicy Bypass -File scripts/start-gateway.ps1 -Probe
 
 ## 与 `py-xiaozhi` 实机联调
 
-1. 确认 `bun run probe` 通过后，执行 `bun run start` 启动本网关；
-2. 在 `py-xiaozhi` 配置中将小智 WebSocket 接入地址修改为本机网关地址：
-   - 本机同机联调：`ws://127.0.0.1:18989/chat`
-   - 局域网设备联调：`ws://<宿主机局域网IP>:18989/chat`
-   - 连接时携带标准 `Device-Id` 与 `Protocol-Version`（1/2/3）请求头；
-3. 游戏事件推送约定：
+1. 确认 `bun run probe` 通过后，启动本网关：
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/start-gateway.ps1
+   ```
+2. 使用一键切换脚本将 `py-xiaozhi` 切换到本地豆包网关（自动备份原云端配置到 `config.json.bak-cloud`，并以 `--skip-activation` 启动）：
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/switch-py-xiaozhi.ps1 -Target doubao
+   ```
+   > **为什么需要 `--skip-activation`**：`py-xiaozhi` 默认启动时会执行 `ActivationService -> fetch_ota_config()` 请求 `https://api.tenclass.net/xiaozhi/ota/`，并将 `SYSTEM_OPTIONS.NETWORK.WEBSOCKET_URL` 覆盖回小智官方云端地址；加上 `--skip-activation` 才会保留自定义 `ws://127.0.0.1:18989/chat`。
+3. 如需回滚到小智官方云端：
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/switch-py-xiaozhi.ps1 -Target cloud
+   ```
+   （脚本会优先从 `config.json.bak-cloud` 还原配置，并以正常 `--mode gui` 启动；若只想改配置不重启客户端，可附加 `-NoLaunch`。）
+4. 游戏事件推送约定：
    - **高优紧急告警**（`pvp_targeted`、`pvp_nearby` 或 `urgent: true` / `local_tts: true` / `priority >= 50`）：网关返回 `route: "local_alert"`，由客户端本地秒播，不走云端实时语音；
    - **普通游戏事件**（升级、拾取、任务进度等）：写入网关上下文缓冲（可通过 `wow_recent_events` 工具或会话上下文读取），传 `speak: true` 可按冷却策略触发主动播报。
