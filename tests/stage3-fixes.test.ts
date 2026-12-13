@@ -172,14 +172,23 @@ describe("阶段3修复单元测试", () => {
     const filtered = filterDeviceTools([
       { name: "music.play", description: "play", parameters: {} },
       { name: "music.search", description: "search", parameters: {} },
+      { name: "media.pause", description: "pause", parameters: {} },
+      { name: "media.resume", description: "resume", parameters: {} },
+      { name: "media.stop", description: "stop", parameters: {} },
+      { name: "media.seek", description: "seek", parameters: {} },
+      { name: "media.get_status", description: "media status", parameters: {} },
       { name: "self.audio_speaker.set_volume", description: "vol", parameters: {} },
       { name: "self.audio_speaker.get_status", description: "status", parameters: {} },
-      { name: "media.play", description: "redundant", parameters: {} },
       { name: "self.screen.set_brightness", description: "redundant", parameters: {} },
     ]);
     expect(filtered.map((t) => t.name)).toEqual([
       "music_play",
       "music_search",
+      "media_pause",
+      "media_resume",
+      "media_stop",
+      "media_seek",
+      "media_get_status",
       "self_audio_speaker_set_volume",
       "self_audio_speaker_get_status",
     ]);
@@ -255,8 +264,10 @@ describe("阶段3修复单元测试", () => {
                 result: {
                   tools: [
                     { name: "music.play", description: "播歌", inputSchema: { type: "object" } },
-                    { name: "media.pause", description: "冗余", inputSchema: { type: "object" } },
+                    { name: "media.pause", description: "暂停", inputSchema: { type: "object" } },
+                    { name: "media.stop", description: "停止", inputSchema: { type: "object" } },
                     { name: "self.audio_speaker.set_volume", description: "音量", inputSchema: { type: "object" } },
+                    { name: "self.screen.set_brightness", description: "冗余", inputSchema: { type: "object" } },
                   ],
                 },
               },
@@ -271,39 +282,49 @@ describe("阶段3修复单元测试", () => {
     ws.send(JSON.stringify({ type: "listen", state: "start", mode: "auto" }));
     await Bun.sleep(20);
 
-    // 模型侧看到的是下划线名称，且过滤掉了 media.pause
+    // 模型侧看到的是下划线名称，且放行了 media.pause / media.stop、过滤掉了 self.screen.set_brightness
     const toolNames = capturedOptions!.tools.map((t) => t.name);
     expect(toolNames).toContain("music_play");
+    expect(toolNames).toContain("media_pause");
+    expect(toolNames).toContain("media_stop");
     expect(toolNames).toContain("self_audio_speaker_set_volume");
     expect(toolNames).toContain("end_session");
-    expect(toolNames).not.toContain("media_pause");
-    expect(toolNames).not.toContain("media.pause");
+    expect(toolNames).not.toContain("self_screen_set_brightness");
+    expect(toolNames).not.toContain("self.screen.set_brightness");
 
     // 摘要日志已打印且不含 API Key
     const summaryLog = logs.find((l) => l.includes("[session.create]"));
     expect(summaryLog).toBeDefined();
     expect(summaryLog).toContain("serverTools=2");
-    expect(summaryLog).toContain("deviceTools=2");
+    expect(summaryLog).toContain("deviceTools=4");
     expect(summaryLog).toContain("schemaBytes=");
     expect(logs.join("\n")).not.toContain("secret-key-never-logged");
 
-    // 模型调用 music_play，网关应还原为 music.play 发给设备
+    // 模型调用 music_play / media_pause / media_stop，网关应还原为点号名称发给设备
     emitEvent!({
       type: "tool_calls",
-      calls: [{ id: "call-1", name: "music_play", arguments: JSON.stringify({ song: "夜曲" }) }],
+      calls: [
+        { id: "call-1", name: "music_play", arguments: JSON.stringify({ song: "夜曲" }) },
+        { id: "call-2", name: "media_pause", arguments: "{}" },
+        { id: "call-3", name: "media_stop", arguments: "{}" },
+      ],
     });
 
     await new Promise<void>((resolve, reject) => {
       const deadline = Date.now() + 1000;
       const t = setInterval(() => {
-        const call = sentJson.find((m) => m.type === "mcp" && m.payload?.method === "tools/call");
-        if (call) {
+        const calls = sentJson.filter((m) => m.type === "mcp" && m.payload?.method === "tools/call");
+        if (calls.length >= 3) {
           clearInterval(t);
-          expect(call.payload.params).toEqual({ name: "music.play", arguments: { song: "夜曲" } });
+          expect(calls.map((c) => c.payload.params)).toEqual([
+            { name: "music.play", arguments: { song: "夜曲" } },
+            { name: "media.pause", arguments: {} },
+            { name: "media.stop", arguments: {} },
+          ]);
           resolve();
         } else if (Date.now() > deadline) {
           clearInterval(t);
-          reject(new Error("未收到 tools/call"));
+          reject(new Error(`未收到全部 tools/call，实际收到 ${calls.length} 条`));
         }
       }, 5);
     });

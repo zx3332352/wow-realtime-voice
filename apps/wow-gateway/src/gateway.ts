@@ -34,7 +34,13 @@ export function buildSessionInstructions(baseInstructions: string, eventRouter: 
 
 export function filterDeviceTools(tools: ToolSpec[]): ToolSpec[] {
   return tools
-    .filter((spec) => spec.name.startsWith("music.") || spec.name.includes("volume") || spec.name.includes("audio_speaker"))
+    .filter(
+      (spec) =>
+        spec.name.startsWith("music.") ||
+        spec.name.startsWith("media.") ||
+        spec.name.includes("volume") ||
+        spec.name.includes("audio_speaker"),
+    )
     .map((spec) => ({
       ...spec,
       name: spec.name.replaceAll(".", "_"),
