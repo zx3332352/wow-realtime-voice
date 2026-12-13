@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+*.log
+examples/05-custom-skill/stories/
+
+# 开发笔记：整目录本地用；只跟踪 notes/README.md 说明约定
+notes/*
+!notes/README.md

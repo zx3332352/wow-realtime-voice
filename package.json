@@ -1,0 +1,22 @@
+{
+  "name": "voxengine",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "examples/*", "apps/*"],
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "bun test",
+    "start": "bun run apps/wow-gateway/src/index.ts",
+    "probe": "bun run apps/wow-gateway/src/probe.ts"
+  },
+  "devDependencies": {
+    "@voxengine/adapters": "workspace:*",
+    "@voxengine/core": "workspace:*",
+    "@voxengine/gateway": "workspace:*",
+    "@voxengine/protocol": "workspace:*",
+    "@voxengine/providers": "workspace:*",
+    "@voxengine/runtimes": "workspace:*",
+    "@types/bun": "latest",
+    "typescript": "^6.0.2"
+  }
+}

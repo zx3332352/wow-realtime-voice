@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "wuxian": {
+      "command": "node",
+      "args": [
+        "F:/Users/charl/orca/workspaces/wuxian-voice/xiaozhi-wow-plan-a/xiaozhi_plan_a/mcp_whitelist_proxy.mjs"
+      ],
+      "env": {
+        "WUXIAN_EXE": "C:/Users/charl/tools/WuxianWorkshop/current/wuxian.exe",
+        "WUXIAN_MCP_WHITELIST": "F:/Users/charl/orca/workspaces/wuxian-voice/xiaozhi-wow-plan-a/xiaozhi_plan_a/mcp_whitelist.json"
+      }
+    }
+  }
+}

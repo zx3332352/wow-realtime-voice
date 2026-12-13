@@ -1,0 +1,17 @@
+{
+  "name": "@wow-realtime-voice/gateway",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "probe": "bun run src/probe.ts"
+  },
+  "dependencies": {
+    "@voxengine/audio": "workspace:*",
+    "@voxengine/core": "workspace:*",
+    "@voxengine/gateway": "workspace:*",
+    "@voxengine/protocol": "workspace:*",
+    "@voxengine/providers": "workspace:*",
+    "@voxengine/runtimes": "workspace:*"
+  }
+}
