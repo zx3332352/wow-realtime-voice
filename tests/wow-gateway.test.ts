@@ -5,9 +5,9 @@ import type { ToolContext } from "@voxengine/core";
 import type { AudioFormat } from "@voxengine/protocol";
 import type { RealtimeEvent, RealtimeModel } from "@voxengine/providers";
 import { DOUBAO_REALTIME_FORMAT, doubaoRealtime } from "@voxengine/providers/doubao";
-import { loadConfig, requireDoubaoApiKey } from "../apps/wow-gateway/src/config.ts";
+import { loadConfig, requireDoubaoApiKey, requireMossApiKey } from "../apps/wow-gateway/src/config.ts";
 import { GameEventRouter } from "../apps/wow-gateway/src/events.ts";
-import { buildSessionInstructions, createWowGateway } from "../apps/wow-gateway/src/gateway.ts";
+import { buildSessionInstructions, createRealtimeModel, createWowGateway } from "../apps/wow-gateway/src/gateway.ts";
 import { createMcpBridge, formatMcpResult, loadMcpServersFromConfig } from "../apps/wow-gateway/src/mcp-bridge.ts";
 import type { McpClient } from "../apps/wow-gateway/src/mcp-client.ts";
 import { runProbe } from "../apps/wow-gateway/src/probe.ts";
@@ -73,6 +73,39 @@ describe("wow-gateway config & probe", () => {
     expect(custom.idleTimeoutMs).toBe(0);
     expect(custom.muteIdleMs).toBe(1200);
     expect(custom.bargeIn).toBe(false);
+  });
+
+  test("VOICE_PROVIDER 默认 doubao，可切到 moss 并读取 MOSS 配置", () => {
+    const def = loadConfig({});
+    expect(def.voiceProvider).toBe("doubao");
+    expect(createRealtimeModel({ ...def, doubaoApiKey: "doubao-key" }).name).toBe("doubao-realtime");
+
+    const moss = loadConfig({
+      VOICE_PROVIDER: "moss",
+      MOSS_API_KEY: "moss-key",
+      MOSS_VOICE_ID: "voice-id",
+      MOSS_REALTIME_URL: "wss://custom.example/realtime",
+      MOSS_ONESHOT_MODE: "speech",
+      MOSS_WAKE_POLICY: "speech_and_vision",
+      MOSS_IDLE_TIMEOUT_S: "12",
+    });
+    expect(moss.voiceProvider).toBe("moss");
+    expect(moss.mossModel).toBe("moss-live-1.1");
+    expect(moss.mossVoice).toBe("voice-id");
+    expect(moss.mossUrl).toBe("wss://custom.example/realtime");
+    expect(moss.mossOneShotMode).toBe("speech");
+    expect(moss.mossWakePolicy).toBe("speech_and_vision");
+    expect(moss.mossIdleTimeoutS).toBe(12);
+    expect(() => requireMossApiKey(loadConfig({ VOICE_PROVIDER: "moss" }))).toThrow("MOSS_API_KEY");
+
+    const model = createRealtimeModel(moss);
+    expect(model.name).toBe("moss-realtime");
+    expect(model.format).toEqual({ codec: "opus", sampleRate: 24000, channels: 1, frameMs: 20 });
+  });
+
+  test("未知 VOICE_PROVIDER 回退到 doubao，避免误切线上供应商", () => {
+    expect(loadConfig({ VOICE_PROVIDER: "moss-live" }).voiceProvider).toBe("doubao");
+    expect(loadConfig({ VOICE_PROVIDER: "MOSS" }).voiceProvider).toBe("moss");
   });
 
   test("忽略 Shell 默认 HOSTNAME 机器名，优先使用 WOW_GATEWAY_HOST / HOST", () => {

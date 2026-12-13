@@ -1,10 +1,22 @@
+export type VoiceProvider = "doubao" | "moss";
+
 export interface WowGatewayConfig {
   port: number;
   hostname: string;
+  /** 实时语音供应商，VOICE_PROVIDER=doubao|moss。 */
+  voiceProvider: VoiceProvider;
   doubaoApiKey: string;
   doubaoModel: string;
   doubaoVoice: string;
   doubaoTtsSpeaker: string;
+  mossApiKey: string;
+  mossModel: string;
+  mossVoice: string;
+  mossUrl: string;
+  mossOneShotMode: "instructions" | "speech";
+  mossWakePolicy: "speech" | "speech_and_vision" | "none" | "";
+  /** MOSS 平台待机休眠秒数，-1 表示不显式下发。 */
+  mossIdleTimeoutS: number;
   idleTimeoutMs: number;
   muteIdleMs: number;
   bargeIn: boolean;
@@ -32,6 +44,13 @@ function parseNonNegInt(raw: string | undefined, fallback: number): number {
   return Math.floor(parsed);
 }
 
+function parseSignedInt(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.floor(parsed);
+}
+
 function parseBool(raw: string | undefined, fallback: boolean): boolean {
   if (raw === undefined || raw.trim() === "") return fallback;
   const norm = raw.trim().toLowerCase();
@@ -41,13 +60,25 @@ function parseBool(raw: string | undefined, fallback: boolean): boolean {
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): WowGatewayConfig {
+  const provider = env.VOICE_PROVIDER?.trim().toLowerCase();
+  const wake = env.MOSS_WAKE_POLICY?.trim().toLowerCase();
   return {
     port: parseNonNegInt(env.PORT, 18989),
     hostname: env.WOW_GATEWAY_HOST?.trim() || env.HOST?.trim() || "0.0.0.0",
+    voiceProvider: provider === "moss" ? "moss" : "doubao",
     doubaoApiKey: env.DOUBAO_API_KEY?.trim() || "",
     doubaoModel: env.DOUBAO_MODEL?.trim() || "1.2.6.1",
     doubaoVoice: env.DOUBAO_VOICE?.trim() || env.DOUBAO_REALTIME_VOICE?.trim() || "zh_female_vv_jupiter_bigtts",
     doubaoTtsSpeaker: env.DOUBAO_TTS_SPEAKER?.trim() || "zh_female_vv_uranus_bigtts",
+    mossApiKey: env.MOSS_API_KEY?.trim() || "",
+    mossModel: env.MOSS_MODEL?.trim() || "moss-live-1.1",
+    mossVoice:
+      env.MOSS_VOICE_ID?.trim() || env.MOSS_VOICE?.trim() || env.MOSS_REALTIME_VOICE?.trim() || "",
+    mossUrl: env.MOSS_REALTIME_URL?.trim() || "",
+    mossOneShotMode: env.MOSS_ONESHOT_MODE?.trim().toLowerCase() === "speech" ? "speech" : "instructions",
+    mossWakePolicy:
+      wake === "speech" || wake === "speech_and_vision" || wake === "none" ? wake : "",
+    mossIdleTimeoutS: parseSignedInt(env.MOSS_IDLE_TIMEOUT_S, -1),
     idleTimeoutMs: parseNonNegInt(env.IDLE_TIMEOUT_MS, 30_000),
     muteIdleMs: parseNonNegInt(env.MUTE_IDLE_MS, 800),
     bargeIn: parseBool(env.BARGE_IN, true),
@@ -66,4 +97,11 @@ export function requireDoubaoApiKey(config: WowGatewayConfig): string {
     throw new Error("缺少环境变量 DOUBAO_API_KEY，请在 .env 中配置（参考 .env.example）");
   }
   return config.doubaoApiKey;
+}
+
+export function requireMossApiKey(config: WowGatewayConfig): string {
+  if (!config.mossApiKey) {
+    throw new Error("VOICE_PROVIDER=moss 时需要环境变量 MOSS_API_KEY，请在 .env 中配置（参考 .env.example）");
+  }
+  return config.mossApiKey;
 }

@@ -28,7 +28,9 @@ async function main() {
   log(`  - 游戏事件 WS:   ws://${config.hostname}:${instance.port}/events/ws`);
   log(`  - 健康检查:      http://${config.hostname}:${instance.port}/health`);
   log(
-    `  - 豆包模型: ${config.doubaoModel} | 音色: ${config.doubaoVoice} | idleTimeoutMs=${config.idleTimeoutMs} | muteIdleMs=${config.muteIdleMs} | bargeIn=${config.bargeIn}`,
+    config.voiceProvider === "moss"
+      ? `  - MOSS 模型: ${config.mossModel} | 音色: ${config.mossVoice || "(默认)"} | idleTimeoutMs=${config.idleTimeoutMs} | bargeIn=${config.bargeIn}`
+      : `  - 豆包模型: ${config.doubaoModel} | 音色: ${config.doubaoVoice} | idleTimeoutMs=${config.idleTimeoutMs} | muteIdleMs=${config.muteIdleMs} | bargeIn=${config.bargeIn}`,
   );
 
   let stopping = false;

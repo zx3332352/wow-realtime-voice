@@ -2,9 +2,10 @@ import type { Profile, Tool } from "@voxengine/core";
 import { logEvents, startGateway, type Gateway } from "@voxengine/gateway";
 import type { ToolSpec } from "@voxengine/protocol";
 import type { RealtimeModel } from "@voxengine/providers";
-import { DOUBAO_REALTIME_FORMAT, doubaoRealtime } from "@voxengine/providers/doubao";
+import { doubaoRealtime } from "@voxengine/providers/doubao";
+import { mossRealtime } from "@voxengine/providers/moss";
 import { realtimeRuntime } from "@voxengine/runtimes/realtime";
-import { requireDoubaoApiKey, type WowGatewayConfig } from "./config.ts";
+import { requireDoubaoApiKey, requireMossApiKey, type WowGatewayConfig } from "./config.ts";
 import { GameEventRouter, type GameEventInput, type StoredGameEvent } from "./events.ts";
 
 export interface WowGatewayOptions {
@@ -58,18 +59,38 @@ export function createEndSessionTool(): Tool {
   };
 }
 
+export function createRealtimeModel(config: WowGatewayConfig): RealtimeModel {
+  if (config.voiceProvider === "moss") {
+    return mossRealtime({
+      apiKey: requireMossApiKey(config),
+      model: config.mossModel,
+      voice: config.mossVoice || undefined,
+      url: config.mossUrl || undefined,
+      oneShotMode: config.mossOneShotMode,
+      idleTimeoutS: mossIdleTimeoutS(config),
+      wakePolicy: config.mossWakePolicy || undefined,
+    });
+  }
+  return doubaoRealtime({
+    apiKey: requireDoubaoApiKey(config),
+    model: config.doubaoModel,
+    voice: config.doubaoVoice,
+    muteIdleMs: config.muteIdleMs,
+  });
+}
+
+/** 没显式配 MOSS_IDLE_TIMEOUT_S 时沿用通用的 IDLE_TIMEOUT_MS。 */
+function mossIdleTimeoutS(config: WowGatewayConfig): number | undefined {
+  if (config.mossIdleTimeoutS >= 0) return config.mossIdleTimeoutS;
+  if (config.idleTimeoutMs <= 0) return undefined;
+  return Math.round(config.idleTimeoutMs / 1000);
+}
+
 export function createWowGateway(options: WowGatewayOptions): WowGatewayInstance {
   const { config } = options;
   const log = options.log ?? ((line: string) => console.log(`${new Date().toISOString()} ${line}`));
 
-  const model =
-    options.model ??
-    doubaoRealtime({
-      apiKey: requireDoubaoApiKey(config),
-      model: config.doubaoModel,
-      voice: config.doubaoVoice,
-      muteIdleMs: config.muteIdleMs,
-    });
+  const model = options.model ?? createRealtimeModel(config);
 
   const eventRouter = new GameEventRouter({
     localAlertUrl: config.localAlertUrl,
@@ -103,7 +124,7 @@ export function createWowGateway(options: WowGatewayOptions): WowGatewayInstance
     port: config.port,
     hostname: config.hostname,
     profile: profileFor,
-    xiaozhi: { audioOut: DOUBAO_REALTIME_FORMAT },
+    xiaozhi: { audioOut: model.format },
     fetch: (req) => eventRouter.handleHttp(req),
     sockets: {
       "/events/ws": eventRouter.createWsRoute(),

@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./openai": "./src/openai/index.ts",
-    "./doubao": "./src/doubao/index.ts"
+    "./doubao": "./src/doubao/index.ts",
+    "./moss": "./src/moss/index.ts"
   },
   "dependencies": {
     "@voxengine/audio": "workspace:*",
