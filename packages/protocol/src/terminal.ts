@@ -30,7 +30,7 @@ export type Uplink =
   | { type: "audio.in"; frame: AudioFrame }
   | { type: "speech.start" }
   | { type: "speech.end" }
-  | { type: "user.text"; text: string }
+  | { type: "user.text"; text: string; oneShot?: boolean }
   | { type: "user.interrupt"; reason?: string }
   | { type: "tool.result"; callId: string; ok: boolean; content: string }
   | { type: "session.end"; reason?: string }

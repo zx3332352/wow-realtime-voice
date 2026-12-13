@@ -62,6 +62,8 @@ export function doubaoRealtime(options: DoubaoRealtimeOptions): RealtimeModel {
       let closed = false;
       let pending: AudioFrame[] = [];
       let pendingMs = 0;
+      let pendingTexts: string[] = [];
+      const pendingSpeechTexts: string[] = [];
       let muted = false;
       let muteTimer: ReturnType<typeof setTimeout> | undefined;
       let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -135,6 +137,15 @@ export function doubaoRealtime(options: DoubaoRealtimeOptions): RealtimeModel {
         }, muteIdleMs);
       }
 
+      function flushText(text: string): void {
+        if (!muted) {
+          send({ type: "input_audio_mute.commit" });
+          muted = true;
+        }
+        pendingSpeechTexts.push(text);
+        send({ type: "speech_text_buffer.commit", event_id: crypto.randomUUID(), text });
+      }
+
       /** 返回这段回复是否还在下发。 */
       function startReply(id: string): boolean {
         if (reply?.id === id) return true;
@@ -158,6 +169,8 @@ export function doubaoRealtime(options: DoubaoRealtimeOptions): RealtimeModel {
             ready = true;
             for (const frame of pending) append(frame);
             pending = [];
+            for (const text of pendingTexts) flushText(text);
+            pendingTexts = [];
             break;
           case "conversation.item.input_audio_transcription.started":
             hearing = true;
@@ -184,7 +197,13 @@ export function doubaoRealtime(options: DoubaoRealtimeOptions): RealtimeModel {
             if (startReply(responseId)) emit({ type: "reply.text", text: event.delta });
             break;
           case "response.output_audio.started":
-            if (responseId) startReply(responseId);
+            if (responseId) {
+              const isNew = !reply && !ended.has(responseId);
+              if (startReply(responseId) && isNew && event.tts_type === "chat_tts_text") {
+                const text = pendingSpeechTexts.shift();
+                if (text) emit({ type: "reply.text", text });
+              }
+            }
             break;
           case "response.output_audio.delta":
             if (reply && typeof event.delta === "string") {
@@ -242,6 +261,12 @@ export function doubaoRealtime(options: DoubaoRealtimeOptions): RealtimeModel {
             type: "conversation.item.create",
             items: results.map((r) => ({ call_id: r.callId, role: "tool", content: [{ type: "input_text", text: r.content }] })),
           });
+        },
+        sendText(text) {
+          const trimmed = text.trim();
+          if (closing || !trimmed) return;
+          if (ready) return flushText(trimmed);
+          pendingTexts.push(trimmed);
         },
         close() {
           if (closing) return;

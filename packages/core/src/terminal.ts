@@ -55,7 +55,11 @@ export class Terminal {
         this.settle(msg.callId, msg.ok, msg.content);
         break;
       case "session.start":
-        this.session ??= this.openSession(msg.trigger);
+        if (!this.session) {
+          this.session = this.openSession(msg.trigger);
+        } else if (msg.trigger === "wake" && msg.wakeWord?.trim()) {
+          this.session.receive({ type: "user.text", text: msg.wakeWord.trim() });
+        }
         break;
       case "user.text":
         this.session ??= this.openSession("text");

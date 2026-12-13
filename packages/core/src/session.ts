@@ -57,6 +57,7 @@ export class Session {
   /** Runtime 已在长媒体播放中关掉；再被打断时重开一个。 */
   private released = false;
   private readonly calls = new Set<AbortController>();
+  private oneShot = false;
 
   constructor(private readonly deps: SessionDeps) {
     const { profile, send, emit, deviceId, trigger } = deps;
@@ -109,20 +110,24 @@ export class Session {
     if (this.state === "ended") return;
     switch (msg.type) {
       case "audio.in":
-        if (this.released) break;
+        if (this.oneShot || this.released) break;
         // 不许插话时，播放期间收到的多半是喇叭回声；送给 Runtime 会被当成新的一句。
         if (this.state === "speaking" && !this.bargeIn()) break;
         this.runtime.pushAudio(msg.frame);
         break;
       case "speech.start":
-        this.onSpeechStarted();
+        if (!this.oneShot) this.onSpeechStarted();
         break;
       case "speech.end":
-        if (this.state !== "listening") break;
+        if (this.oneShot || this.state !== "listening") break;
         this.beginTurn();
         this.runtime.endOfSpeech();
         break;
       case "user.text":
+        if (msg.oneShot) {
+          this.oneShot = true;
+          this.deps.send({ type: "listen.set", state: "closed" });
+        }
         if (this.state === "speaking") this.interrupt("text");
         this.beginTurn();
         this.runtime.pushText(msg.text);
@@ -280,10 +285,10 @@ export class Session {
     this.afterReply();
   }
 
-  /** 回复（或一段媒体）结束：有排队的媒体就接着播，否则回到听。 */
+  /** 回复（或一段媒体）结束：有排队的媒体就接着播，否则按会话类型结束或回到听。 */
   private afterReply(): void {
     if (this.queue.length > 0) return this.playNext();
-    if (this.released) return this.end("done");
+    if (this.released || this.oneShot) return this.end("done");
     this.toListening();
   }
 

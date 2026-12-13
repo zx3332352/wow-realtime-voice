@@ -183,3 +183,21 @@ test("收不了的上行格式：报致命错误，不建会话", async () => {
   expect(sent).toHaveLength(0);
   expect(events[0]).toMatchObject({ type: "error" });
 });
+
+test("sendText：建会话前攒着、建好后先静音再发 speech_text_buffer.commit 并产出语音", () => {
+  const { connection, sent, events, server, types, on } = connect();
+  connection.sendText?.("背包快满了");
+  on().open();
+  expect(types()).toEqual(["session.create"]);
+
+  server({ type: "session.created", session: { id: "s1" } });
+  expect(types()).toEqual(["session.create", "input_audio_mute.commit", "speech_text_buffer.commit"]);
+  expect(sent[2]).toMatchObject({ type: "speech_text_buffer.commit", text: "背包快满了" });
+
+  server({ type: "response.output_audio.started", response_id: "r1", tts_type: "chat_tts_text" });
+  server({ type: "response.output_audio.delta", delta: oggPage(0) });
+  server({ type: "response.output_audio.done", response_id: "r1" });
+
+  expect(events.map((e) => e.type)).toEqual(["reply.started", "reply.text", "audio", "reply.done"]);
+  expect(events[1]).toEqual({ type: "reply.text", text: "背包快满了" });
+});

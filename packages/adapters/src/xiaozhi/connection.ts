@@ -26,6 +26,22 @@ export interface XiaozhiOptions {
   mcpReadyTimeoutMs?: number;
 }
 
+const PROACTIVE_PROMPT_PREFIXES = [
+  "基于以下事实简短回答一两句，不要空喊口号：",
+  "[游戏动态播报，请用自然简短的一两句陪玩口吻回应，不要复述括号内容]",
+];
+
+function cleanProactiveText(raw: string | undefined): string {
+  let text = (raw ?? "").trim();
+  for (const prefix of PROACTIVE_PROMPT_PREFIXES) {
+    if (text.startsWith(prefix)) {
+      text = text.slice(prefix.length).trim();
+      break;
+    }
+  }
+  return text;
+}
+
 /**
  * 小智 `/chat` 的一条连接：设备协议 ↔ 内部协议。
  * 一条 `/chat` 就是一场对话；会话结束时关连接，设备回到待机。
@@ -36,6 +52,7 @@ export class XiaozhiConnection {
   private mcpReady: Promise<void> | undefined;
   private mcpReadyTimer: ReturnType<typeof setTimeout> | undefined;
   private waitingMcp = false;
+  private listenStarted = false;
   private readonly pendingUplink: Uplink[] = [];
   private readonly toolAliasMap = new Map<string, string>();
   private audioIn: AudioFormat | undefined;
@@ -69,9 +86,11 @@ export class XiaozhiConnection {
       case "abort":
         this.dispatchUplink(link, { type: "user.interrupt", reason: msg.reason });
         break;
-      case "text":
-        this.dispatchUplink(link, { type: "user.text", text: msg.text });
+      case "text": {
+        const text = cleanProactiveText(msg.text);
+        if (text) this.dispatchUplink(link, { type: "user.text", text, oneShot: true });
         break;
+      }
     }
   }
 
@@ -110,10 +129,17 @@ export class XiaozhiConnection {
 
   private listen(link: TerminalLink, msg: Extract<DeviceMessage, { type: "listen" }>): void {
     switch (msg.state) {
-      case "detect":
-        this.dispatchUplink(link, { type: "session.start", trigger: "wake", wakeWord: msg.text });
+      case "detect": {
+        const text = cleanProactiveText(msg.text);
+        if (this.listenStarted) {
+          if (text) this.dispatchUplink(link, { type: "user.text", text, oneShot: true });
+        } else {
+          this.dispatchUplink(link, { type: "session.start", trigger: "wake", wakeWord: text || msg.text });
+        }
         break;
+      }
       case "start":
+        this.listenStarted = true;
         this.dispatchUplink(link, { type: "session.start", trigger: "button", listenMode: msg.mode });
         break;
       case "stop":
