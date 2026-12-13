@@ -45,8 +45,20 @@ export function realtimeRuntime(options: RealtimeRuntimeOptions): Runtime {
             case "speech.started":
               ctx.emit({ type: "speech.started" });
               break;
+            case "speech.cancelled":
+              if (turnOpen) {
+                turnOpen = false;
+                ctx.emit({ type: "reply.done" });
+              } else {
+                ctx.emit({ type: "speech.cancelled" });
+              }
+              break;
             case "transcript":
-              if (!event.final || !event.text) break;
+              if (!event.final) break;
+              if (event.text.trim() === "") {
+                if (!turnOpen) ctx.emit({ type: "speech.cancelled" });
+                break;
+              }
               openTurn();
               ctx.emit({ type: "transcript", text: event.text, final: true });
               break;

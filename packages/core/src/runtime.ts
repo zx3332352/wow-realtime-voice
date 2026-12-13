@@ -29,6 +29,7 @@ export interface RuntimeContext {
 export type RuntimeEvent =
   | { type: "speech.started" }
   | { type: "speech.ended" }
+  | { type: "speech.cancelled" }
   | { type: "transcript"; text: string; final: boolean }
   | { type: "reply.text"; text: string }
   | { type: "audio"; frame: AudioFrame }

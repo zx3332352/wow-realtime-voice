@@ -67,6 +67,8 @@ export interface RealtimeOptions {
 export type RealtimeEvent =
   /** 服务端听到用户开口。可能正在回复，Runtime 据此打断。 */
   | { type: "speech.started" }
+  /** 服务端开口后未识别出有效内容（空转写、识别失败或空提交）。 */
+  | { type: "speech.cancelled" }
   | { type: "transcript"; text: string; final: boolean }
   | { type: "reply.started" }
   | { type: "reply.text"; text: string }

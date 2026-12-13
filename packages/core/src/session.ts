@@ -45,6 +45,7 @@ export class Session {
   private turnId = "";
   private turnStartedAt = 0;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private speechWatchdog: ReturnType<typeof setTimeout> | undefined;
   private readonly player: Player;
   private runtime: RuntimeSession;
   /** speaking 时在播的是媒体；undefined 表示在播回复。 */
@@ -139,6 +140,7 @@ export class Session {
     if (this.state === "ended") return;
     this.state = "ended";
     clearTimeout(this.idleTimer);
+    clearTimeout(this.speechWatchdog);
     clearTimeout(this.mediaTimer);
     clearTimeout(this.releaseTimer);
     const playedMs = this.player.stop();
@@ -160,6 +162,9 @@ export class Session {
     switch (event.type) {
       case "speech.started":
         this.onSpeechStarted();
+        break;
+      case "speech.cancelled":
+        this.onSpeechCancelled();
         break;
       case "speech.ended":
         if (this.state === "speaking") this.onSpeechStarted();
@@ -222,8 +227,21 @@ export class Session {
 
   private onSpeechStarted(): void {
     clearTimeout(this.idleTimer);
+    clearTimeout(this.speechWatchdog);
     if (this.playing) this.armRelease();
     if (this.state === "speaking" && this.bargeIn()) this.interrupt("speech");
+    if (this.state === "listening") {
+      this.speechWatchdog = setTimeout(() => {
+        this.speechWatchdog = undefined;
+        if (this.state === "listening") this.armIdle();
+      }, 15_000);
+    }
+  }
+
+  private onSpeechCancelled(): void {
+    clearTimeout(this.speechWatchdog);
+    this.speechWatchdog = undefined;
+    if (this.state === "listening") this.armIdle();
   }
 
   private bargeIn(): boolean {
@@ -233,6 +251,8 @@ export class Session {
 
   private beginTurn(): void {
     clearTimeout(this.idleTimer);
+    clearTimeout(this.speechWatchdog);
+    this.speechWatchdog = undefined;
     this.turnId = crypto.randomUUID();
     this.turnStartedAt = Date.now();
     this.state = "thinking";
@@ -274,6 +294,8 @@ export class Session {
 
   private armIdle(): void {
     clearTimeout(this.idleTimer);
+    clearTimeout(this.speechWatchdog);
+    this.speechWatchdog = undefined;
     const ms = this.deps.profile.idleTimeoutMs ?? 30_000;
     if (ms > 0) this.idleTimer = setTimeout(() => this.end("idle"), ms);
   }

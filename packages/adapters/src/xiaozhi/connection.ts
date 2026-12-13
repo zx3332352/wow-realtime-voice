@@ -1,5 +1,5 @@
 import type { Engine, TerminalLink } from "@voxengine/core";
-import type { AudioFormat, Downlink } from "@voxengine/protocol";
+import type { AudioFormat, Downlink, ToolSpec, Uplink } from "@voxengine/protocol";
 import { decode, encodeAudio, helloAck, type DeviceMessage } from "./codec.ts";
 import { DeviceMcp } from "./mcp.ts";
 
@@ -22,6 +22,8 @@ export interface XiaozhiOptions {
   timezoneOffsetMinutes?: number;
   /** 设备 MCP 请求超时。默认 5 秒。 */
   mcpTimeoutMs?: number;
+  /** hello 声明 mcp 时，等待工具列表就绪的最长时间。默认 500 毫秒。 */
+  mcpReadyTimeoutMs?: number;
 }
 
 /**
@@ -31,6 +33,11 @@ export interface XiaozhiOptions {
 export class XiaozhiConnection {
   private link: TerminalLink | undefined;
   private mcp: DeviceMcp | undefined;
+  private mcpReady: Promise<void> | undefined;
+  private mcpReadyTimer: ReturnType<typeof setTimeout> | undefined;
+  private waitingMcp = false;
+  private readonly pendingUplink: Uplink[] = [];
+  private readonly toolAliasMap = new Map<string, string>();
   private audioIn: AudioFormat | undefined;
   private readonly sessionId = crypto.randomUUID();
   private seq = 0;
@@ -54,16 +61,16 @@ export class XiaozhiConnection {
     const link = this.link;
     switch (msg.type) {
       case "audio":
-        link.send({ type: "audio.in", frame: { format: this.audioIn, seq: this.seq++, data: msg.data } });
+        this.dispatchUplink(link, { type: "audio.in", frame: { format: this.audioIn, seq: this.seq++, data: msg.data } });
         break;
       case "listen":
         this.listen(link, msg);
         break;
       case "abort":
-        link.send({ type: "user.interrupt", reason: msg.reason });
+        this.dispatchUplink(link, { type: "user.interrupt", reason: msg.reason });
         break;
       case "text":
-        link.send({ type: "user.text", text: msg.text });
+        this.dispatchUplink(link, { type: "user.text", text: msg.text });
         break;
     }
   }
@@ -72,6 +79,10 @@ export class XiaozhiConnection {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    clearTimeout(this.mcpReadyTimer);
+    this.mcpReadyTimer = undefined;
+    this.waitingMcp = false;
+    this.pendingUplink.length = 0;
     this.mcp?.close();
     this.link?.send({ type: "terminal.bye", reason: "socket closed" });
   }
@@ -100,18 +111,26 @@ export class XiaozhiConnection {
   private listen(link: TerminalLink, msg: Extract<DeviceMessage, { type: "listen" }>): void {
     switch (msg.state) {
       case "detect":
-        link.send({ type: "session.start", trigger: "wake", wakeWord: msg.text });
+        this.dispatchUplink(link, { type: "session.start", trigger: "wake", wakeWord: msg.text });
         break;
       case "start":
-        link.send({ type: "session.start", trigger: "button", listenMode: msg.mode });
+        this.dispatchUplink(link, { type: "session.start", trigger: "button", listenMode: msg.mode });
         break;
       case "stop":
       case "vad_end":
-        link.send({ type: "speech.end" });
+        this.dispatchUplink(link, { type: "speech.end" });
         break;
       // 不转 vad_start：固件播放时也在跑本地 VAD，会被自己的喇叭触发，当成插话就会自己打断自己。
       // 插话交给 Runtime（服务端或级联的 VAD）和设备按键。
     }
+  }
+
+  private dispatchUplink(link: TerminalLink, uplink: Uplink): void {
+    if (this.waitingMcp) {
+      this.pendingUplink.push(uplink);
+      return;
+    }
+    link.send(uplink);
   }
 
   private downlink(msg: Downlink): void {
@@ -151,16 +170,47 @@ export class XiaozhiConnection {
   private startMcp(link: TerminalLink): void {
     const mcp = new DeviceMcp((payload) => this.json({ type: "mcp", payload }), this.options.mcpTimeoutMs);
     this.mcp = mcp;
-    mcp.listTools().then(
-      (tools) => link.send({ type: "tool.list", tools }),
-      () => {},
+    this.waitingMcp = true;
+    const readyTimeoutMs = this.options.mcpReadyTimeoutMs ?? 500;
+    let settled = false;
+    const flush = () => {
+      if (settled || this.closed) return;
+      settled = true;
+      clearTimeout(this.mcpReadyTimer);
+      this.mcpReadyTimer = undefined;
+      this.waitingMcp = false;
+      const queued = this.pendingUplink.splice(0);
+      for (const item of queued) link.send(item);
+    };
+    this.mcpReadyTimer = setTimeout(flush, readyTimeoutMs);
+    this.mcpReady = mcp.listTools().then(
+      (tools) => {
+        if (this.closed) return;
+        this.recordToolAliases(tools);
+        link.send({ type: "tool.list", tools });
+        flush();
+      },
+      () => {
+        flush();
+      },
     );
+  }
+
+  private recordToolAliases(tools: ToolSpec[]): void {
+    this.toolAliasMap.clear();
+    for (const spec of tools) {
+      const safeName = spec.name.replaceAll(".", "_");
+      if (safeName !== spec.name && !this.toolAliasMap.has(safeName)) {
+        this.toolAliasMap.set(safeName, spec.name);
+      }
+    }
   }
 
   private callTool(callId: string, name: string, args: unknown): void {
     const link = this.link;
     if (!this.mcp || !link) return;
-    this.mcp.call(name, args).then(
+    const targetName = this.toolAliasMap.get(name) ?? name;
+    this.mcp.call(targetName, args).then(
       (content) => link.send({ type: "tool.result", callId, ok: true, content }),
       (err: Error) => link.send({ type: "tool.result", callId, ok: false, content: err.message }),
     );

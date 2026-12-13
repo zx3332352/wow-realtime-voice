@@ -164,13 +164,20 @@ export function doubaoRealtime(options: DoubaoRealtimeOptions): RealtimeModel {
             endReply(true);
             emit({ type: "speech.started" });
             break;
-          case "conversation.item.input_audio_transcription.completed":
+          case "conversation.item.input_audio_transcription.completed": {
             hearing = false;
-            emit({ type: "transcript", text: String(event.text ?? event.transcript ?? ""), final: true });
+            const text = String(event.text ?? event.transcript ?? "");
+            if (text.trim() === "") {
+              emit({ type: "speech.cancelled" });
+            } else {
+              emit({ type: "transcript", text, final: true });
+            }
             break;
+          }
           case "conversation.item.input_audio_transcription.failed":
           case "input_audio_buffer.committed":
             hearing = false;
+            emit({ type: "speech.cancelled" });
             break;
           case "response.output_text.delta":
             if (!responseId || typeof event.delta !== "string") break;

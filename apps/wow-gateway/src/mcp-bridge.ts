@@ -108,7 +108,7 @@ export async function createMcpBridge(
   options: McpBridgeOptions = {},
 ): Promise<McpBridge> {
   const log = options.log ?? (() => {});
-  const defaultTimeoutMs = options.defaultTimeoutMs ?? 10_000;
+  const defaultTimeoutMs = options.defaultTimeoutMs ?? 15_000;
   const snapTimeoutMs = options.snapTimeoutMs ?? 15_000;
   const maxResultChars = options.maxResultChars ?? 4000;
   const makeClient =
