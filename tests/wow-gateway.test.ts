@@ -419,4 +419,59 @@ describe("wow-gateway PowerShell scripts", () => {
       expect(res.exitCode).toBe(0);
     }
   });
+
+  test("Windows PowerShell 5.1 下 Get-GatewayProcesses 在 0/1/2 个匹配进程时均返回正确数组计数", () => {
+    if (process.platform !== "win32") return;
+
+    const scriptsDir = path.resolve(import.meta.dir, "../scripts");
+    const psTest = `
+      $ErrorActionPreference = 'Stop'
+      $RepoRoot = 'F:\\ai-workspace\\wow-realtime-voice'
+
+      foreach ($scriptName in @('watchdog.ps1', 'start-gateway.ps1')) {
+        $scriptPath = Join-Path '${scriptsDir.replace(/'/g, "''")}' $scriptName
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
+        $fnAst = $ast.Find({
+          param($node)
+          $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-GatewayProcesses'
+        }, $true)
+        if ($null -eq $fnAst) { throw "Missing Get-GatewayProcesses in $scriptName" }
+
+        Invoke-Expression $fnAst.Extent.Text
+
+        # 1) 0 个匹配进程
+        function Get-CimInstance { return @() }
+        $r0 = @(Get-GatewayProcesses -Root $RepoRoot)
+        if ($r0.Count -ne 0) { throw "$scriptName 0-proc wrapped Count=$($r0.Count)" }
+        if ((Get-GatewayProcesses -Root $RepoRoot).Count -ne 0) { throw "$scriptName 0-proc direct Count!=0" }
+
+        # 2) 1 个匹配进程（模拟 CimInstance 标量对象，显式不带 Count 属性）
+        function Get-CimInstance {
+          return [pscustomobject]@{ ProcessId = 17928; CommandLine = 'bun.exe run apps/wow-gateway/src/index.ts' }
+        }
+        $r1 = @(Get-GatewayProcesses -Root $RepoRoot)
+        if ($r1.Count -ne 1) { throw "$scriptName 1-proc wrapped Count=$($r1.Count)" }
+        if ((Get-GatewayProcesses -Root $RepoRoot).Count -ne 1) { throw "$scriptName 1-proc direct Count!=1" }
+
+        # 3) 2 个匹配进程（1 个匹配 + 1 个不匹配）
+        function Get-CimInstance {
+          return @(
+            [pscustomobject]@{ ProcessId = 17928; CommandLine = 'bun.exe run apps/wow-gateway/src/index.ts' },
+            [pscustomobject]@{ ProcessId = 17929; CommandLine = 'bun.exe run start' }
+          )
+        }
+        $r2 = @(Get-GatewayProcesses -Root $RepoRoot)
+        if ($r2.Count -ne 1) { throw "$scriptName mixed-proc wrapped Count=$($r2.Count)" }
+      }
+    `;
+
+    const res = Bun.spawnSync(["powershell.exe", "-NoProfile", "-Command", psTest], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (res.exitCode !== 0) {
+      throw new Error(`PS 5.1 test failed: ${res.stderr.toString()} ${res.stdout.toString()}`);
+    }
+    expect(res.exitCode).toBe(0);
+  });
 });

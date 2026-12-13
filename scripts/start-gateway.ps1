@@ -52,7 +52,9 @@ function Get-GatewayProcesses {
             $isRunStart = ($cmd -match "bun(\.exe)?\s+run\s+start" -and $cmd -match $escapedRoot)
             return ($isEntry -or $isRunStart)
         }
-    return @($procs)
+    $matched = @($procs | Where-Object { $null -ne $_ })
+    if ($matched.Count -eq 0) { return @() }
+    return , $matched
 }
 
 function Test-GatewayHealth {
@@ -69,7 +71,7 @@ function Test-GatewayHealth {
 }
 
 if ($Stop) {
-    $procs = Get-GatewayProcesses -Root $RepoRoot
+    $procs = @(Get-GatewayProcesses -Root $RepoRoot)
     if ($procs.Count -eq 0) {
         Write-Host "[wow-gateway] 未检测到运行中的 wow-gateway 进程。" -ForegroundColor Yellow
         exit 0
@@ -110,7 +112,7 @@ try {
     $port = Get-GatewayPort -Root $RepoRoot
 
     if ($Background) {
-        $existingProcs = Get-GatewayProcesses -Root $RepoRoot
+        $existingProcs = @(Get-GatewayProcesses -Root $RepoRoot)
         if ($existingProcs.Count -gt 0 -and (Test-GatewayHealth -Port $port -TimeoutSec 2)) {
             Write-Host "[wow-gateway] 网关已在后台运行 (PID=$($existingProcs[0].ProcessId), port=$port)，跳过重复启动。" -ForegroundColor Green
             exit 0

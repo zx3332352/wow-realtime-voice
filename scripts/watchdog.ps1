@@ -57,7 +57,9 @@ function Get-GatewayProcesses {
             $isRunStart = ($cmd -match "bun(\.exe)?\s+run\s+start" -and $cmd -match $escapedRoot)
             return ($isEntry -or $isRunStart)
         }
-    return @($procs)
+    $matched = @($procs | Where-Object { $null -ne $_ })
+    if ($matched.Count -eq 0) { return @() }
+    return , $matched
 }
 
 function Test-GatewayHealth {
@@ -103,7 +105,7 @@ try {
         $port = Get-GatewayPort
 
         # 1. 优先守护 wow-gateway（必须先于 py-xiaozhi 检查/拉起）
-        $gwProcs = Get-GatewayProcesses
+        $gwProcs = @(Get-GatewayProcesses)
         $gwProcAlive = ($gwProcs.Count -gt 0)
         $gwHealthy = if ($gwProcAlive) { Test-GatewayHealth -Port $port } else { $false }
 
@@ -133,7 +135,7 @@ try {
                         & $GatewayScript -Stop | Out-Null
                     }
                     & $GatewayScript -Background -SkipInstall | Out-Null
-                    $gwProcsAfter = Get-GatewayProcesses
+                    $gwProcsAfter = @(Get-GatewayProcesses)
                     if (($gwProcsAfter.Count -gt 0) -and (Test-GatewayHealth -Port $port)) {
                         Write-WatchdogLog "wow-gateway 拉起成功 (port=$port)。"
                         $state.gateway.failures = 0
