@@ -3,9 +3,10 @@ import { logEvents, startGateway, type Gateway } from "@voxengine/gateway";
 import type { ToolSpec } from "@voxengine/protocol";
 import type { RealtimeModel } from "@voxengine/providers";
 import { doubaoRealtime } from "@voxengine/providers/doubao";
+import { geminiRealtime } from "@voxengine/providers/gemini";
 import { mossRealtime } from "@voxengine/providers/moss";
 import { realtimeRuntime } from "@voxengine/runtimes/realtime";
-import { requireDoubaoApiKey, requireMossApiKey, type WowGatewayConfig } from "./config.ts";
+import { requireDoubaoApiKey, requireGeminiApiKey, requireMossApiKey, type WowGatewayConfig } from "./config.ts";
 import { GameEventRouter, type GameEventInput, type StoredGameEvent } from "./events.ts";
 
 export interface WowGatewayOptions {
@@ -69,6 +70,15 @@ export function createRealtimeModel(config: WowGatewayConfig): RealtimeModel {
       oneShotMode: config.mossOneShotMode,
       idleTimeoutS: mossIdleTimeoutS(config),
       wakePolicy: config.mossWakePolicy || undefined,
+    });
+  }
+  if (config.voiceProvider === "gemini") {
+    return geminiRealtime({
+      apiKey: requireGeminiApiKey(config),
+      model: config.geminiModel,
+      voice: config.geminiVoice || undefined,
+      url: config.geminiUrl || undefined,
+      proxy: config.geminiProxy || undefined,
     });
   }
   return doubaoRealtime({

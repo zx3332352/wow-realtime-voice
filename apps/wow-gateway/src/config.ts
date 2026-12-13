@@ -1,9 +1,9 @@
-export type VoiceProvider = "doubao" | "moss";
+export type VoiceProvider = "doubao" | "moss" | "gemini";
 
 export interface WowGatewayConfig {
   port: number;
   hostname: string;
-  /** 实时语音供应商，VOICE_PROVIDER=doubao|moss。 */
+  /** 实时语音供应商，VOICE_PROVIDER=doubao|moss|gemini。 */
   voiceProvider: VoiceProvider;
   doubaoApiKey: string;
   doubaoModel: string;
@@ -17,6 +17,11 @@ export interface WowGatewayConfig {
   mossWakePolicy: "speech" | "speech_and_vision" | "none" | "";
   /** MOSS 平台待机休眠秒数，-1 表示不显式下发。 */
   mossIdleTimeoutS: number;
+  geminiApiKey: string;
+  geminiModel: string;
+  geminiVoice: string;
+  geminiUrl: string;
+  geminiProxy: string;
   idleTimeoutMs: number;
   muteIdleMs: number;
   bargeIn: boolean;
@@ -65,7 +70,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   return {
     port: parseNonNegInt(env.PORT, 18989),
     hostname: env.WOW_GATEWAY_HOST?.trim() || env.HOST?.trim() || "0.0.0.0",
-    voiceProvider: provider === "moss" ? "moss" : "doubao",
+    voiceProvider: provider === "moss" ? "moss" : provider === "gemini" ? "gemini" : "doubao",
     doubaoApiKey: env.DOUBAO_API_KEY?.trim() || "",
     doubaoModel: env.DOUBAO_MODEL?.trim() || "1.2.6.1",
     doubaoVoice: env.DOUBAO_VOICE?.trim() || env.DOUBAO_REALTIME_VOICE?.trim() || "zh_female_vv_jupiter_bigtts",
@@ -79,6 +84,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     mossWakePolicy:
       wake === "speech" || wake === "speech_and_vision" || wake === "none" ? wake : "",
     mossIdleTimeoutS: parseSignedInt(env.MOSS_IDLE_TIMEOUT_S, -1),
+    geminiApiKey: env.GEMINI_API_KEY?.trim() || "",
+    geminiModel: env.GEMINI_MODEL?.trim() || "gemini-4-live",
+    geminiVoice: env.GEMINI_VOICE?.trim() || "",
+    geminiUrl: env.GEMINI_REALTIME_URL?.trim() || "",
+    geminiProxy:
+      env.GEMINI_PROXY?.trim() ||
+      env.HTTPS_PROXY?.trim() ||
+      env.https_proxy?.trim() ||
+      env.HTTP_PROXY?.trim() ||
+      env.http_proxy?.trim() ||
+      "",
     idleTimeoutMs: parseNonNegInt(env.IDLE_TIMEOUT_MS, 30_000),
     muteIdleMs: parseNonNegInt(env.MUTE_IDLE_MS, 800),
     bargeIn: parseBool(env.BARGE_IN, true),
@@ -104,4 +120,11 @@ export function requireMossApiKey(config: WowGatewayConfig): string {
     throw new Error("VOICE_PROVIDER=moss 时需要环境变量 MOSS_API_KEY，请在 .env 中配置（参考 .env.example）");
   }
   return config.mossApiKey;
+}
+
+export function requireGeminiApiKey(config: WowGatewayConfig): string {
+  if (!config.geminiApiKey) {
+    throw new Error("VOICE_PROVIDER=gemini 时需要环境变量 GEMINI_API_KEY，请在 .env 中配置（参考 .env.example）");
+  }
+  return config.geminiApiKey;
 }

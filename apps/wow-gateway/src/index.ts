@@ -30,7 +30,9 @@ async function main() {
   log(
     config.voiceProvider === "moss"
       ? `  - MOSS 模型: ${config.mossModel} | 音色: ${config.mossVoice || "(默认)"} | idleTimeoutMs=${config.idleTimeoutMs} | bargeIn=${config.bargeIn}`
-      : `  - 豆包模型: ${config.doubaoModel} | 音色: ${config.doubaoVoice} | idleTimeoutMs=${config.idleTimeoutMs} | muteIdleMs=${config.muteIdleMs} | bargeIn=${config.bargeIn}`,
+      : config.voiceProvider === "gemini"
+        ? `  - Gemini 模型: ${config.geminiModel} | 音色: ${config.geminiVoice || "(默认)"} | proxy=${config.geminiProxy || "(直连)"} | idleTimeoutMs=${config.idleTimeoutMs} | bargeIn=${config.bargeIn}`
+        : `  - 豆包模型: ${config.doubaoModel} | 音色: ${config.doubaoVoice} | idleTimeoutMs=${config.idleTimeoutMs} | muteIdleMs=${config.muteIdleMs} | bargeIn=${config.bargeIn}`,
   );
 
   let stopping = false;

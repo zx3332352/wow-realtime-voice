@@ -6,7 +6,8 @@
     ".": "./src/index.ts",
     "./openai": "./src/openai/index.ts",
     "./doubao": "./src/doubao/index.ts",
-    "./moss": "./src/moss/index.ts"
+    "./moss": "./src/moss/index.ts",
+    "./gemini": "./src/gemini/index.ts"
   },
   "dependencies": {
     "@voxengine/audio": "workspace:*",

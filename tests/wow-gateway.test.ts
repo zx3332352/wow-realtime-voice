@@ -5,7 +5,7 @@ import type { ToolContext } from "@voxengine/core";
 import type { AudioFormat } from "@voxengine/protocol";
 import type { RealtimeEvent, RealtimeModel } from "@voxengine/providers";
 import { DOUBAO_REALTIME_FORMAT, doubaoRealtime } from "@voxengine/providers/doubao";
-import { loadConfig, requireDoubaoApiKey, requireMossApiKey } from "../apps/wow-gateway/src/config.ts";
+import { loadConfig, requireDoubaoApiKey, requireGeminiApiKey, requireMossApiKey } from "../apps/wow-gateway/src/config.ts";
 import { GameEventRouter } from "../apps/wow-gateway/src/events.ts";
 import { buildSessionInstructions, createRealtimeModel, createWowGateway } from "../apps/wow-gateway/src/gateway.ts";
 import { createMcpBridge, formatMcpResult, loadMcpServersFromConfig } from "../apps/wow-gateway/src/mcp-bridge.ts";
@@ -106,6 +106,40 @@ describe("wow-gateway config & probe", () => {
   test("未知 VOICE_PROVIDER 回退到 doubao，避免误切线上供应商", () => {
     expect(loadConfig({ VOICE_PROVIDER: "moss-live" }).voiceProvider).toBe("doubao");
     expect(loadConfig({ VOICE_PROVIDER: "MOSS" }).voiceProvider).toBe("moss");
+    expect(loadConfig({ VOICE_PROVIDER: "GEMINI" }).voiceProvider).toBe("gemini");
+  });
+
+  test("VOICE_PROVIDER=gemini 读取 Gemini 配置与代理并创建 gemini-realtime", () => {
+    const missing = loadConfig({ VOICE_PROVIDER: "gemini" });
+    expect(missing.voiceProvider).toBe("gemini");
+    expect(missing.geminiModel).toBe("gemini-4-live");
+    expect(() => requireGeminiApiKey(missing)).toThrow("GEMINI_API_KEY");
+
+    const withHttpsProxy = loadConfig({
+      VOICE_PROVIDER: "gemini",
+      GEMINI_API_KEY: "gem-key",
+      HTTPS_PROXY: "http://127.0.0.1:7897",
+    });
+    expect(withHttpsProxy.geminiProxy).toBe("http://127.0.0.1:7897");
+
+    const custom = loadConfig({
+      VOICE_PROVIDER: "gemini",
+      GEMINI_API_KEY: "gem-key",
+      GEMINI_MODEL: "gemini-2.5-flash-native-audio-preview-12-2025",
+      GEMINI_VOICE: "Puck",
+      GEMINI_REALTIME_URL: "wss://proxy.example/live",
+      GEMINI_PROXY: "http://127.0.0.1:8888",
+      HTTPS_PROXY: "http://127.0.0.1:7897",
+    });
+    expect(requireGeminiApiKey(custom)).toBe("gem-key");
+    expect(custom.geminiModel).toBe("gemini-2.5-flash-native-audio-preview-12-2025");
+    expect(custom.geminiVoice).toBe("Puck");
+    expect(custom.geminiUrl).toBe("wss://proxy.example/live");
+    expect(custom.geminiProxy).toBe("http://127.0.0.1:8888");
+
+    const model = createRealtimeModel(custom);
+    expect(model.name).toBe("gemini-realtime");
+    expect(model.format).toEqual({ codec: "opus", sampleRate: 24000, channels: 1, frameMs: 20 });
   });
 
   test("忽略 Shell 默认 HOSTNAME 机器名，优先使用 WOW_GATEWAY_HOST / HOST", () => {
