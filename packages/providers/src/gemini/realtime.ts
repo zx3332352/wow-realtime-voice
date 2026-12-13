@@ -576,12 +576,94 @@ function geminiTools(tools: ToolSpec[], names: Map<string, string>, used: Set<st
   return tools.map((tool) => {
     const name = geminiToolName(tool.name, used);
     names.set(name, tool.name);
-    return {
+    const parameters = tool.parameters ? sanitizeGeminiSchema(tool.parameters) : undefined;
+    const hasObjectWithoutProps =
+      parameters &&
+      parameters.type === "object" &&
+      !isRecord(parameters.properties) &&
+      !Array.isArray(parameters.anyOf);
+    const decl: Record<string, unknown> = {
       name,
       description: tool.description.trim() || `调用工具 ${tool.name}`,
-      parameters: tool.parameters ?? { type: "object", properties: {} },
     };
+    if (parameters && !hasObjectWithoutProps && Object.keys(parameters).length > 0) {
+      decl.parameters = parameters;
+    }
+    return decl;
   });
+}
+
+/** 递归清洗 JSON Schema，仅保留 Gemini Schema 支持的字段，剔除 additionalProperties/$schema 等不支持字段。 */
+export function sanitizeGeminiSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+
+  if (typeof schema.type === "string" && schema.type.trim()) {
+    out.type = schema.type.trim();
+  } else if (Array.isArray(schema.type)) {
+    const types = schema.type.filter((t): t is string => typeof t === "string" && t.trim() !== "");
+    if (types.includes("null")) out.nullable = true;
+    const nonNull = types.find((t) => t !== "null");
+    if (nonNull) out.type = nonNull;
+  }
+
+  if (typeof schema.description === "string" && schema.description !== "") {
+    out.description = schema.description;
+  }
+  if (typeof schema.format === "string" && schema.format !== "") {
+    out.format = schema.format;
+  }
+  if (typeof schema.nullable === "boolean") {
+    out.nullable = schema.nullable;
+  }
+
+  if (Array.isArray(schema.enum)) {
+    const values = schema.enum.filter((v) => v !== undefined && v !== null);
+    if (values.length > 0) out.enum = values;
+  }
+
+  if (typeof schema.minimum === "number" && Number.isFinite(schema.minimum)) out.minimum = schema.minimum;
+  if (typeof schema.maximum === "number" && Number.isFinite(schema.maximum)) out.maximum = schema.maximum;
+  if (typeof schema.minLength === "number" && Number.isFinite(schema.minLength)) out.minLength = schema.minLength;
+  if (typeof schema.maxLength === "number" && Number.isFinite(schema.maxLength)) out.maxLength = schema.maxLength;
+  if (typeof schema.minItems === "number" && Number.isFinite(schema.minItems)) out.minItems = schema.minItems;
+  if (typeof schema.maxItems === "number" && Number.isFinite(schema.maxItems)) out.maxItems = schema.maxItems;
+  if (typeof schema.pattern === "string" && schema.pattern !== "") out.pattern = schema.pattern;
+
+  if (isRecord(schema.items)) {
+    out.items = sanitizeGeminiSchema(schema.items);
+  }
+
+  if (Array.isArray(schema.anyOf)) {
+    const branches = schema.anyOf
+      .filter((item): item is Record<string, unknown> => isRecord(item))
+      .map((item) => sanitizeGeminiSchema(item))
+      .filter((item) => Object.keys(item).length > 0);
+    if (branches.length > 0) out.anyOf = branches;
+  }
+
+  let propKeys: Set<string> | undefined;
+  if (isRecord(schema.properties)) {
+    const cleanProps: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(schema.properties)) {
+      if (isRecord(val)) {
+        cleanProps[key] = sanitizeGeminiSchema(val);
+      }
+    }
+    const keys = Object.keys(cleanProps);
+    if (keys.length > 0) {
+      out.properties = cleanProps;
+      propKeys = new Set(keys);
+    }
+  }
+
+  if (Array.isArray(schema.required)) {
+    const req = schema.required.filter(
+      (item): item is string => typeof item === "string" && (!propKeys || propKeys.has(item)),
+    );
+    if (req.length > 0) out.required = req;
+  }
+
+  return out;
 }
 
 /** Gemini 工具名只能包含字母、数字、下划线，且以字母或下划线开头（最长 64 字符）。 */

@@ -5,6 +5,7 @@ import {
   GEMINI_REALTIME_FORMAT,
   geminiRealtime,
   geminiToolName,
+  sanitizeGeminiSchema,
   type GeminiSocketConnectOptions,
   type GeminiSocketHandlers,
 } from "../src/gemini/index.ts";
@@ -384,5 +385,137 @@ describe("gemini realtime tools, usage & lifecycle", () => {
     s.connection.sendText?.("ignored");
     expect(s.sent.length).toBe(1);
     expect(s.events).toEqual([]);
+  });
+
+  test("sanitizes unsupported JSON Schema keywords recursively and omits empty object parameters", () => {
+    const cleaned = sanitizeGeminiSchema({
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      $id: "urn:tool:cast",
+      $defs: { Target: { type: "string" } },
+      definitions: { Legacy: { type: "string" } },
+      title: "CastSpellParams",
+      type: "object",
+      additionalProperties: false,
+      default: {},
+      examples: [{ spell: "Fireball" }],
+      properties: {
+        spell: {
+          type: "string",
+          title: "Spell Name",
+          description: "技能名称",
+          default: "火球术",
+          examples: ["寒冰箭"],
+        },
+        options: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            rank: { type: ["integer", "null"], minimum: 1, maximum: 12 },
+            tags: {
+              type: "array",
+              minItems: 1,
+              items: {
+                type: "object",
+                additionalProperties: false,
+                properties: {
+                  key: { type: "string", enum: ["aoe", "dot"] },
+                },
+                required: ["key", "missingKey"],
+              },
+            },
+          },
+          required: ["rank"],
+        },
+      },
+      required: ["spell", "nonExistent"],
+    });
+
+    expect(cleaned).toEqual({
+      type: "object",
+      properties: {
+        spell: {
+          type: "string",
+          description: "技能名称",
+        },
+        options: {
+          type: "object",
+          properties: {
+            rank: { type: "integer", nullable: true, minimum: 1, maximum: 12 },
+            tags: {
+              type: "array",
+              minItems: 1,
+              items: {
+                type: "object",
+                properties: {
+                  key: { type: "string", enum: ["aoe", "dot"] },
+                },
+                required: ["key"],
+              },
+            },
+          },
+          required: ["rank"],
+        },
+      },
+      required: ["spell"],
+    });
+
+    // End-to-end setup payload check with parameterless + nested additionalProperties tools
+    const sent: Record<string, any>[] = [];
+    let openHandler: (() => void) | undefined;
+    const model = geminiRealtime({
+      apiKey: "k",
+      socket: (_url, _opts, on) => {
+        openHandler = on.open;
+        return {
+          send(text) {
+            sent.push(JSON.parse(text));
+          },
+          close() {},
+        };
+      },
+    });
+    model.connect(
+      {
+        instructions: "test",
+        tools: [
+          {
+            name: "no_args_tool",
+            description: "无参工具",
+            parameters: {
+              $schema: "http://json-schema.org/draft-07/schema#",
+              type: "object",
+              properties: {},
+              additionalProperties: false,
+            },
+          },
+          {
+            name: "nested_tool",
+            description: "带嵌套属性",
+            parameters: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                target: { type: "string", title: "Target", default: "boss" },
+              },
+              required: ["target"],
+            },
+          },
+        ],
+        input: PCM_16K,
+      },
+      () => {},
+    );
+    openHandler!();
+    const decls = sent[0]!.setup.tools[0].functionDeclarations;
+    expect(decls[0]).toEqual({ name: "no_args_tool", description: "无参工具" });
+    expect(decls[1]).toEqual({
+      name: "nested_tool",
+      description: "带嵌套属性",
+      parameters: {
+        type: "object",
+        properties: { target: { type: "string" } },
+        required: ["target"],
+      },
+    });
   });
 });
