@@ -71,6 +71,8 @@ bun run probe
 
 ```bash
 bun run start
+# 或使用 PowerShell 一键启动脚本（支持 -Probe 先自检再启动）：
+powershell -ExecutionPolicy Bypass -File scripts/start-gateway.ps1 -Probe
 ```
 
 启动后暴露以下端点：

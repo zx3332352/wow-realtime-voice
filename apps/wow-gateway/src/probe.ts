@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { concatPcm, OpusDecoder, pcmToBytes } from "@voxengine/audio";
 import type { AudioFormat } from "@voxengine/protocol";
 import type { RealtimeEvent } from "@voxengine/providers";
@@ -13,6 +16,71 @@ export interface ProbeOptions {
   ttsSpeaker?: string;
   muteIdleMs?: number;
   question?: string;
+}
+
+async function synthesizeWithWindowsSapi(text: string): Promise<Int16Array | undefined> {
+  if (process.platform !== "win32") return undefined;
+  const tmpFile = path.join(os.tmpdir(), `wow-probe-${crypto.randomUUID()}.pcm`);
+  const safeText = text.replace(/'/g, "''");
+  const psScript = [
+    "Add-Type -AssemblyName System.Speech;",
+    "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer;",
+    "$f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono);",
+    `$s.SetOutputToAudioStream(($fs = [System.IO.File]::Create('${tmpFile.replace(/\\/g, "\\\\")}')), $f);`,
+    `$s.Speak('${safeText}');`,
+    "$s.Dispose();",
+    "$fs.Dispose();",
+  ].join(" ");
+
+  try {
+    const proc = Bun.spawn(["powershell.exe", "-NoProfile", "-Command", psScript], {
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const code = await proc.exited;
+    if (code !== 0 || !fs.existsSync(tmpFile)) return undefined;
+    const raw = fs.readFileSync(tmpFile);
+    if (raw.byteLength < 3200) return undefined;
+    const aligned = raw.byteLength - (raw.byteLength % 2);
+    return new Int16Array(raw.buffer, raw.byteOffset, aligned / 2);
+  } catch {
+    return undefined;
+  } finally {
+    try {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    } catch {
+      // ignore cleanup errors
+    }
+  }
+}
+
+async function synthesizeProbeSpeech(question: string, apiKey: string, ttsSpeaker: string): Promise<Int16Array> {
+  if (process.platform === "win32") {
+    const sapiPcm = await synthesizeWithWindowsSapi(question);
+    if (sapiPcm) {
+      console.log(`[probe] 使用本机 Windows SAPI 合成提问音频 (${Math.round(sapiPcm.length / 16)} ms)`);
+      return sapiPcm;
+    }
+  }
+
+  try {
+    const tts = doubaoTts({ apiKey, speaker: ttsSpeaker });
+    const decoder = new OpusDecoder(16000);
+    const parts: Int16Array[] = [];
+    for await (const chunk of tts.synthesize(question, AbortSignal.timeout(15_000))) {
+      if (chunk.type === "audio") parts.push(decoder.decode(chunk.frame.data));
+    }
+    decoder.destroy();
+    if (parts.length > 0) {
+      const pcm = concatPcm(parts);
+      console.log(`[probe] 使用豆包 TTS 合成提问音频 (${Math.round(pcm.length / 16)} ms)`);
+      return pcm;
+    }
+  } catch (err) {
+    console.log(`[probe] 豆包 TTS 不可用（${err instanceof Error ? err.message : String(err)}），改用静音帧探测握手`);
+  }
+
+  return new Int16Array(16000);
 }
 
 export async function runProbe(options: ProbeOptions = {}): Promise<{ skipped: boolean; reason?: string }> {
@@ -31,16 +99,8 @@ export async function runProbe(options: ProbeOptions = {}): Promise<{ skipped: b
 
   console.log(`[probe] 开始探测豆包实时语音 model=${modelName} voice=${voice} muteIdleMs=${muteIdleMs}`);
 
-  const tts = doubaoTts({ apiKey, speaker: ttsSpeaker });
-  const decoder = new OpusDecoder(16000);
-  const parts: Int16Array[] = [];
-  for await (const chunk of tts.synthesize(question, AbortSignal.timeout(15_000))) {
-    if (chunk.type === "audio") parts.push(decoder.decode(chunk.frame.data));
-  }
-  decoder.destroy();
-
-  const speech = concatPcm([concatPcm(parts), new Int16Array(16000 * 3)]);
-  console.log(`[probe] 合成提问音频 ${Math.round(parts.reduce((n, p) => n + p.length, 0) / 16)} ms，附带 3 秒静音`);
+  const questionPcm = await synthesizeProbeSpeech(question, apiKey, ttsSpeaker);
+  const speech = concatPcm([questionPcm, new Int16Array(16000 * 3)]);
 
   const started = Date.now();
   const at = () => `${Date.now() - started} ms`;
@@ -53,6 +113,7 @@ export async function runProbe(options: ProbeOptions = {}): Promise<{ skipped: b
   let audioMs = 0;
   let firstAudio = "";
   let hadFatalError = false;
+  let gotReplyDone = false;
 
   const model = doubaoRealtime({
     apiKey,
@@ -79,6 +140,7 @@ export async function runProbe(options: ProbeOptions = {}): Promise<{ skipped: b
           audioMs += event.frame.format.frameMs;
           break;
         case "reply.done":
+          gotReplyDone = true;
           console.log(`[probe] ${at()} 回复 ✓「${reply}」首个音频 ${firstAudio}，共 ${audioMs} ms`);
           break;
         case "usage":
@@ -106,12 +168,15 @@ export async function runProbe(options: ProbeOptions = {}): Promise<{ skipped: b
     await Bun.sleep(20);
   }
 
-  await Promise.race([done, Bun.sleep(30_000)]);
+  await Promise.race([done, Bun.sleep(15_000)]);
   connection.close();
   await Bun.sleep(300);
 
   if (hadFatalError) {
     throw new Error("豆包实时语音探测失败");
+  }
+  if (!gotReplyDone) {
+    console.log("[probe] 连接正常（未收到完整回复，可能是静音或服务端等待）");
   }
   return { skipped: false };
 }

@@ -1,6 +1,10 @@
 node_modules/
 dist/
 .env
+.env.local
+mcp.config.json
+doubao_api_key.txt
+*.key
 *.log
 examples/05-custom-skill/stories/
 
