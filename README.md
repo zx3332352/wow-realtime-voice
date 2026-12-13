@@ -101,3 +101,32 @@ powershell -ExecutionPolicy Bypass -File scripts/start-gateway.ps1 -Probe
 4. 游戏事件推送约定：
    - **高优紧急告警**（`pvp_targeted`、`pvp_nearby` 或 `urgent: true` / `local_tts: true` / `priority >= 50`）：网关返回 `route: "local_alert"`，由客户端本地秒播，不走云端实时语音；
    - **普通游戏事件**（升级、拾取、任务进度等）：写入网关上下文缓冲（可通过 `wow_recent_events` 工具或会话上下文读取），传 `speak: true` 可按冷却策略触发主动播报。
+
+## 登录自启与看门狗
+
+`scripts/watchdog.ps1` 会每 60 秒优先检查 `wow-gateway`（进程存活 + `http://127.0.0.1:<PORT>/health`），再检查 `py-xiaozhi`，缺失或异常时自动拉起，并内置单实例互斥锁（`Local\WowRealtimeVoiceWatchdog`）、日志轮转（`logs/watchdog.log`，超 2MB 自动轮转）与指数退避（60s -> 120s -> ... -> 900s）。
+
+- **安装登录自启计划任务**（默认会停止并卸载旧版 `XiaozhiWowCompanionWatchdog`，避免两边打架；如需保留可加 `-KeepLegacy`）：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/install-watchdog.ps1 -StartNow
+  ```
+- **单次巡检测试**（不驻留后台）：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/watchdog.ps1 -Once
+  ```
+- **查看看门狗与网关日志**：
+  ```powershell
+  Get-Content logs/watchdog.log -Tail 50
+  Get-Content logs/gateway.out.log -Tail 50
+  Get-Content logs/gateway.err.log -Tail 50
+  ```
+- **后台启停网关**：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/start-gateway.ps1 -Background
+  powershell -ExecutionPolicy Bypass -File scripts/start-gateway.ps1 -Stop
+  ```
+- **卸载看门狗并切回原版小智云端**：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/uninstall-watchdog.ps1 -RestoreLegacy
+  powershell -ExecutionPolicy Bypass -File scripts/switch-py-xiaozhi.ps1 -Target cloud
+  ```

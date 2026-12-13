@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
 import type { ToolContext } from "@voxengine/core";
 import type { AudioFormat } from "@voxengine/protocol";
 import type { RealtimeEvent, RealtimeModel } from "@voxengine/providers";
@@ -374,5 +376,47 @@ describe("wow-gateway game events & idle/mute control", () => {
     expect(sentEvents).toContain("input_audio_buffer.append");
     expect(sentEvents).toContain("input_audio_mute.commit");
     expect(sentEvents).toContain("input_audio_unmute.commit");
+  });
+});
+
+describe("wow-gateway PowerShell scripts", () => {
+  test("所有 .ps1 脚本均包含 UTF-8 BOM 且通过 PowerShell AST 语法解析", () => {
+    const scriptsDir = path.resolve(import.meta.dir, "../scripts");
+    const files = fs.readdirSync(scriptsDir).filter((f) => f.endsWith(".ps1")).sort();
+    expect(files).toEqual([
+      "install-watchdog.ps1",
+      "start-gateway.ps1",
+      "switch-py-xiaozhi.ps1",
+      "uninstall-watchdog.ps1",
+      "watchdog.ps1",
+    ]);
+
+    for (const file of files) {
+      const fullPath = path.join(scriptsDir, file);
+      const buf = fs.readFileSync(fullPath);
+      expect(buf[0]).toBe(0xef);
+      expect(buf[1]).toBe(0xbb);
+      expect(buf[2]).toBe(0xbf);
+    }
+
+    if (process.platform === "win32") {
+      const checkCmd = [
+        "$ErrorActionPreference = 'Stop';",
+        `$dir = '${scriptsDir.replace(/'/g, "''")}';`,
+        "Get-ChildItem -Path $dir -Filter '*.ps1' | ForEach-Object {",
+        "  $errors = $null;",
+        "  [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors) | Out-Null;",
+        "  if ($errors -and $errors.Count -gt 0) {",
+        "    $msg = ($errors | ForEach-Object { $_.ToString() }) -join '; ';",
+        "    throw \"$($_.Name): $msg\";",
+        "  }",
+        "}",
+      ].join(" ");
+      const res = Bun.spawnSync(["powershell.exe", "-NoProfile", "-Command", checkCmd], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(res.exitCode).toBe(0);
+    }
   });
 });

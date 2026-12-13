@@ -39,9 +39,8 @@ function parseBool(raw: string | undefined, fallback: boolean): boolean {
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): WowGatewayConfig {
-  const port = parseNonNegInt(env.PORT, 18989);
   return {
-    port: port > 0 ? port : 18989,
+    port: parseNonNegInt(env.PORT, 18989),
     hostname: env.WOW_GATEWAY_HOST?.trim() || env.HOST?.trim() || "0.0.0.0",
     doubaoApiKey: env.DOUBAO_API_KEY?.trim() || "",
     doubaoModel: env.DOUBAO_MODEL?.trim() || "1.2.6.1",

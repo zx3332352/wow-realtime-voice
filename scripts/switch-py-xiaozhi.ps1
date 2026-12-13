@@ -49,6 +49,12 @@ function Update-WebSocketUrl {
 }
 
 if ($Target -eq "doubao") {
+    $legacyTask = Get-ScheduledTask -TaskName "XiaozhiWowCompanionWatchdog" -ErrorAction SilentlyContinue
+    $legacyProc = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -like "*xiaozhi_plan_a*watchdog.ps1*" }
+    if (($legacyTask -and $legacyTask.State -eq "Running") -or ($null -ne $legacyProc -and @($legacyProc).Count -gt 0)) {
+        Write-Host "[switch-py-xiaozhi] 警告：检测到旧版看门狗 XiaozhiWowCompanionWatchdog 仍在运行，可能会在 60 秒内把 py-xiaozhi 重启并覆盖回小智云端地址！请先执行 scripts/install-watchdog.ps1 接管或卸载旧版看门狗。" -ForegroundColor Yellow
+    }
     if (-not (Test-Path $BackupPath)) {
         Copy-Item -Path $ConfigPath -Destination $BackupPath
         Write-Host "[switch-py-xiaozhi] 已备份原始云端配置到: $BackupPath" -ForegroundColor Cyan
